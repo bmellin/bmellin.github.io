@@ -1,14 +1,12 @@
 // Rocket orbiting a moon — hero section visual.
-// Built with Three.js r128. Purely decorative — fails silently if
-// Three.js hasn't loaded or the container isn't present.
+// Built with Three.js r128. Restyled as a flat, line-drawing style scene:
+// matte flat colors, thin black outlines, no metallic shine, no emissive
+// glow — meant to read like a plain technical diagram, not a rendered
+// product shot.
 //
 // Initialization is driven by a ResizeObserver on the container rather
-// than a one-time size check. The container is hidden (display: none)
-// below a CSS breakpoint, which means its size is genuinely 0 at that
-// point — a one-time check-and-bail on load would mean the scene never
-// initializes if the page happens to load narrow and get widened later.
-// ResizeObserver fires again once the container actually gets a size,
-// whenever that happens, so this works regardless of load-time width.
+// than a one-time size check, since the container is hidden below a CSS
+// breakpoint and would otherwise report 0 size on a narrow initial load.
 
 (function () {
   const container = document.getElementById('hero-canvas');
@@ -18,7 +16,13 @@
     '(prefers-reduced-motion: reduce)'
   ).matches;
 
-  let scene, camera, renderer, root, moon, orbitGroup, rocket, engineMaterial;
+  const INK = 0x111111;
+  const ACCENT = 0x16406f;
+  const PAPER = 0xf6f4ef;
+  const GREY = 0x9a968c;
+  const DARK_GREY = 0x3f3f3f;
+
+  let scene, camera, renderer, root, moon, orbitGroup, rocket;
   let initialized = false;
   let isVisible = true;
   let mouseX = 0;
@@ -26,7 +30,15 @@
   let theta = 0;
   let currentRotY = 0;
   let currentRotX = 0;
-  let clock = 0;
+
+  function addOutline(mesh, color) {
+    const edges = new THREE.EdgesGeometry(mesh.geometry, 20);
+    const line = new THREE.LineSegments(
+      edges,
+      new THREE.LineBasicMaterial({ color: color || INK })
+    );
+    mesh.add(line);
+  }
 
   function initScene(width, height) {
     scene = new THREE.Scene();
@@ -41,25 +53,17 @@
     root = new THREE.Group();
     scene.add(root);
 
-    // ---------- lighting ----------
-    scene.add(new THREE.AmbientLight(0x93a0a6, 0.35));
-
-    // "Sun" — warm-white, off to one side, creates a terminator line on the moon
-    const sunLight = new THREE.DirectionalLight(0xf5ead0, 1.3);
-    sunLight.position.set(6, 3, 6);
-    scene.add(sunLight);
-
-    // Cool fill light on the opposite side
-    const fillLight = new THREE.PointLight(0x3e6e91, 0.7, 30);
-    fillLight.position.set(-6, -3, -4);
-    scene.add(fillLight);
+    // Single soft, neutral light — just enough to reveal the moon's
+    // faceted low-poly surface. No color tinting, no glow.
+    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const light = new THREE.DirectionalLight(0xffffff, 0.6);
+    light.position.set(4, 5, 6);
+    scene.add(light);
 
     // ---------- moon ----------
     const moonRadius = 1.15;
     const moonGeo = new THREE.IcosahedronGeometry(moonRadius, 3);
 
-    // Deterministic pseudo-random displacement per vertex for a rocky,
-    // faceted look rather than a perfect sphere.
     function hash(n) {
       return (Math.sin(n * 12.9898) * 43758.5453) % 1;
     }
@@ -67,23 +71,23 @@
     const vertex = new THREE.Vector3();
     for (let i = 0; i < posAttr.count; i++) {
       vertex.fromBufferAttribute(posAttr, i);
-      const n = Math.abs(hash(i * 3.1 + vertex.x + vertex.y * 2 + vertex.z * 3));
+      const n = Math.abs(hash(vertex.x * 3.1 + vertex.y * 5.7 + vertex.z * 7.3));
       const displacement = 1 + (n - 0.5) * 0.07;
       vertex.multiplyScalar(displacement);
       posAttr.setXYZ(i, vertex.x, vertex.y, vertex.z);
     }
     moonGeo.computeVertexNormals();
 
-    const moonMaterial = new THREE.MeshStandardMaterial({
-      color: 0x8b9598,
-      roughness: 0.95,
-      metalness: 0.05,
+    // Lambert = flat matte diffuse shading only, no specular highlight,
+    // no metalness/roughness shine of any kind.
+    const moonMaterial = new THREE.MeshLambertMaterial({
+      color: GREY,
       flatShading: true,
     });
     moon = new THREE.Mesh(moonGeo, moonMaterial);
     root.add(moon);
 
-    // ---------- orbit path (visual reference only, not a real object) ----------
+    // ---------- orbit path (reference line only) ----------
     const orbitRadius = moonRadius * 2.5;
     orbitGroup = new THREE.Group();
     orbitGroup.rotation.x = -0.4;
@@ -102,50 +106,27 @@
       new THREE.Float32BufferAttribute(ringPositions, 3)
     );
     const ringMaterial = new THREE.LineBasicMaterial({
-      color: 0x4a5860,
+      color: INK,
       transparent: true,
       opacity: 0.35,
     });
     orbitGroup.add(new THREE.LineLoop(ringGeo, ringMaterial));
 
-    // ---------- rocket ----------
+    // ---------- rocket — flat shapes with thin black outlines ----------
     rocket = new THREE.Group();
 
-    const bodyMaterial = new THREE.MeshStandardMaterial({
-      color: 0xedeee9,
-      metalness: 0.6,
-      roughness: 0.35,
-    });
-    const stripeMaterial = new THREE.MeshStandardMaterial({
-      color: 0x3e6e91,
-      metalness: 0.6,
-      roughness: 0.3,
-    });
-    const finMaterial = new THREE.MeshStandardMaterial({
-      color: 0x5c6a70,
-      metalness: 0.5,
-      roughness: 0.45,
-    });
-    engineMaterial = new THREE.MeshStandardMaterial({
-      color: 0x2a1a10,
-      emissive: 0xd9853a,
-      emissiveIntensity: 1.1,
-      metalness: 0.2,
-      roughness: 0.6,
-    });
-    const windowMaterial = new THREE.MeshStandardMaterial({
-      color: 0x3e6e91,
-      emissive: 0x3e6e91,
-      emissiveIntensity: 0.6,
-      metalness: 0.4,
-      roughness: 0.3,
-    });
+    const bodyMaterial = new THREE.MeshBasicMaterial({ color: PAPER });
+    const stripeMaterial = new THREE.MeshBasicMaterial({ color: ACCENT });
+    const finMaterial = new THREE.MeshBasicMaterial({ color: DARK_GREY });
+    const engineMaterial = new THREE.MeshBasicMaterial({ color: INK });
+    const windowMaterial = new THREE.MeshBasicMaterial({ color: ACCENT });
 
     const body = new THREE.Mesh(
       new THREE.CylinderGeometry(0.09, 0.09, 0.5, 14),
       bodyMaterial
     );
     body.position.y = 0.25;
+    addOutline(body, INK);
     rocket.add(body);
 
     const noseCone = new THREE.Mesh(
@@ -153,6 +134,7 @@
       stripeMaterial
     );
     noseCone.position.y = 0.61;
+    addOutline(noseCone, INK);
     rocket.add(noseCone);
 
     const windowDetail = new THREE.Mesh(
@@ -211,7 +193,6 @@
     if (!prefersReducedMotion) {
       theta += 0.008;
       moon.rotation.y += 0.0015;
-      clock += 0.08;
     }
 
     const orbitRadius = moon.geometry.parameters.radius * 2.5;
@@ -225,8 +206,6 @@
       tangent
     );
     rocket.quaternion.copy(quat);
-
-    engineMaterial.emissiveIntensity = 0.9 + Math.sin(clock) * 0.3;
 
     currentRotY += (mouseX * 0.35 - currentRotY) * 0.04;
     currentRotX += (mouseY * 0.2 - currentRotX) * 0.04;
@@ -259,7 +238,6 @@
     });
     ro.observe(container);
   } else {
-    // Fallback for older browsers without ResizeObserver support
     handleSize(container.clientWidth, container.clientHeight);
     window.addEventListener('resize', () => {
       handleSize(container.clientWidth, container.clientHeight);
